@@ -23,6 +23,8 @@
 // two nodes; run this first to know the right answer.
 //
 // Build: gcc -O2 -Wall -o dmc_serial dmc_serial.c -lm
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,21 +60,60 @@ static double local_energy(double x) {
     return ALPHA / 2.0 + (1.0 - ALPHA * ALPHA) * x * x / 2.0;
 }
 
+/* strict strtol: whole token must parse and fit in int (atoi has no error
+   channel; out-of-range atoi is UB) */
+static int parse_int(const char *s, int *out) {
+    char *end = NULL;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno == ERANGE || end == s || *end != '\0' ||
+        v < INT_MIN || v > INT_MAX)
+        return -1;
+    *out = (int)v;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     double tau = TAU;
     int target = TARGET, gens = GENS, equil = EQUIL;
     int quiet = 0;
     for (int i = 1; i < argc; i++) {
-        if (strncmp(argv[i], "--seed=", 7) == 0)
-            rng_state = strtoull(argv[i] + 7, NULL, 0);
-        else if (strncmp(argv[i], "--tau=", 6) == 0)
-            tau = strtod(argv[i] + 6, NULL);
-        else if (strncmp(argv[i], "--target=", 9) == 0)
-            target = atoi(argv[i] + 9);
-        else if (strncmp(argv[i], "--gens=", 7) == 0)
-            gens = atoi(argv[i] + 7);
-        else if (strncmp(argv[i], "--equil=", 8) == 0)
-            equil = atoi(argv[i] + 8);
+        if (strncmp(argv[i], "--seed=", 7) == 0) {
+            char *end = NULL;
+            errno = 0;
+            rng_state = strtoull(argv[i] + 7, &end, 0);
+            if (errno == ERANGE || end == argv[i] + 7 || *end != '\0') {
+                fprintf(stderr, "bad seed: '%s'\n", argv[i] + 7);
+                return 1;
+            }
+        }
+        else if (strncmp(argv[i], "--tau=", 6) == 0) {
+            char *end = NULL;
+            errno = 0;
+            tau = strtod(argv[i] + 6, &end);
+            if (errno == ERANGE || end == argv[i] + 6 || *end != '\0') {
+                fprintf(stderr, "bad tau: '%s'\n", argv[i] + 6);
+                return 1;
+            }
+        }
+        else if (strncmp(argv[i], "--target=", 9) == 0) {
+            if (parse_int(argv[i] + 9, &target)) {
+                fprintf(stderr, "bad target: '%s'\n", argv[i] + 9);
+                return 1;
+            }
+        }
+        else if (strncmp(argv[i], "--gens=", 7) == 0) {
+            if (parse_int(argv[i] + 7, &gens)) {
+                fprintf(stderr, "bad gens: '%s'\n", argv[i] + 7);
+                return 1;
+            }
+        }
+        else if (strncmp(argv[i], "--equil=", 8) == 0) {
+            if (parse_int(argv[i] + 8, &equil)) {
+                fprintf(stderr, "bad equil: '%s'\n", argv[i] + 8);
+                return 1;
+            }
+        }
         else if (strcmp(argv[i], "--quiet") == 0)
             quiet = 1;
         else {
@@ -83,10 +124,12 @@ int main(int argc, char **argv) {
         }
     }
     // isfinite first: NaN passes tau <= 0.0 (NaN comparisons are false)
-    if (!isfinite(tau) || tau <= 0.0 || target < 1 || target > MAXW ||
-        gens < 1 || equil < 0 || equil >= gens) {
-        fprintf(stderr, "bad parameters: tau=%g target=%d gens=%d equil=%d\n",
-                tau, target, gens, equil);
+    // seed 0 is the xorshift absorbing state: urand() stuck at 0 forever
+    if (!isfinite(tau) || tau <= 0.0 || rng_state == 0 ||
+        target < 1 || target > MAXW || gens < 1 || equil < 0 || equil >= gens) {
+        fprintf(stderr, "bad parameters: tau=%g target=%d gens=%d equil=%d "
+                "seed=%llu\n", tau, target, gens, equil,
+                (unsigned long long)rng_state);
         return 1;
     }
     const uint64_t seed = rng_state;
@@ -114,12 +157,18 @@ int main(int argc, char **argv) {
             double EL = local_energy(x);
             sum_EL += EL;
 
-            int copies = (int)floor(exp(-tau * (EL - E_T)) + urand());
-            if (copies > 3) copies = 3;     // bound replication fan-out
+            double branch = exp(-tau * (EL - E_T));
+            if (branch > 3.0) branch = 3.0;  // bound fan-out before the cast:
+                                               // out-of-range double -> int is UB
+            int copies = (int)floor(branch + urand());
             for (int c = 0; c < copies && m < MAXW; c++) next[m++] = x;
         }
         if (m >= MAXW) fprintf(stderr, "gen %d: population hit MAXW cap\n", g);
-        if (m == 0) { fprintf(stderr, "gen %d: population died\n", g); return 1; }
+        if (m == 0) {
+            fprintf(stderr, "gen %d: population died\n", g);
+            free(walkers); free(next);
+            return 1;
+        }
 
         // pre-branch sum over the pre-branch count: same population
         double E_gen = sum_EL / n;

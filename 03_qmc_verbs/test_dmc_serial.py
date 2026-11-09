@@ -11,6 +11,7 @@ Usage: python3 test_dmc_serial.py
 
 import math
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,10 +44,64 @@ def run(binary, *args):
     }
 
 
-def rc_of(binary, *args):
-    return subprocess.run(
-        [binary, "--quiet", *args], capture_output=True
-    ).returncode
+def rc_err(binary, *args):
+    p = subprocess.run(
+        [binary, "--quiet", *args], capture_output=True, text=True
+    )
+    return p.returncode, p.stderr
+
+
+def sanitizer_grid(td):
+    """ASan+UBSan pass over the run grid. The door accepts any finite
+    tau > 0, so the branching exp() cast must stay defined at every
+    accepted input, and the extreme-tau exits (which end via
+    "population died") must not leak. Red on the pre-clamp tree:
+    'runtime error: 1.17e+21 is outside the range of representable
+    values of type int' traps at --tau=5 and --tau=8; red on the
+    pre-free tree: LeakSanitizer flags the 128 KB walker arrays at
+    those same exits. Skips with a note if no sanitizer-capable
+    compiler links on this host."""
+    binsan = str(Path(td) / "dmc_serial_san")
+    candidates = []
+    if shutil.which("clang"):
+        candidates.append(
+            [shutil.which("clang"), "-std=c11", "-D_DEFAULT_SOURCE", "-O1",
+             "-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
+        candidates.append(
+            [shutil.which("clang"), "-std=c11", "-D_DEFAULT_SOURCE", "-O1",
+             "-fsanitize=undefined", "-fsanitize-trap=undefined"])
+    if shutil.which("gcc"):
+        candidates.append(
+            [shutil.which("gcc"), "-std=c11", "-D_DEFAULT_SOURCE", "-O1",
+             "-fsanitize=undefined", "-fno-sanitize-recover=all"])
+    built = False
+    for cmd in candidates:
+        if subprocess.run([*cmd, str(SRC), "-o", binsan, "-lm"],
+                          capture_output=True).returncode == 0:
+            built = True
+            break
+    if not built:
+        print("[skip] sanitizer grid: no sanitizer-capable compiler links")
+        return
+    grid = [
+        (),
+        ("--tau=0.04", "--gens=750", "--equil=125"),
+        ("--tau=0.0025", "--gens=12000", "--equil=2000"),
+        ("--tau=5",), ("--tau=8",),  # die cleanly via "population died"
+        ("--tau=1e300", "--gens=100", "--equil=10", "--target=100"),
+    ]
+    bad = []
+    for a in grid:
+        p = subprocess.run([binsan, "--quiet", *a],
+                           capture_output=True, text=True)
+        if (p.returncode < 0 or "runtime error" in p.stderr
+                or "Sanitizer" in p.stderr):
+            bad.append(f"{' '.join(a) or 'default'} rc={p.returncode}")
+    check(
+        not bad,
+        "sanitizers clean over the tau grid (ASan+UBSan)",
+        f"{len(grid)} runs; sanitizer reports: {'; '.join(bad) or 'none'}",
+    )
 
 
 def main():
@@ -115,17 +170,57 @@ def main():
         )
 
         # --- entry-point validation ---
+        # The pin is the door's message, not any nonzero exit: without the
+        # isfinite guard, --tau=nan/inf still exit 1, but via a
+        # "population died" dynamics crash, not a rejection.
         bad = [
             ["--target=8001"],              # MAXW is 8000: initial fill overflows
             ["--tau=nan"], ["--tau=inf"],   # NaN/inf slip past tau <= 0.0
             ["--tau=0"], ["--target=0"], ["--gens=0"],
             ["--gens=10", "--equil=10"],
         ]
-        rcs = [rc_of(binary, *a) for a in bad]
+        res = [rc_err(binary, *a) for a in bad]
         check(
-            all(rc != 0 for rc in rcs),
-            "invalid parameters exit nonzero",
-            "; ".join(f"{' '.join(a)} rc={rc}" for a, rc in zip(bad, rcs)),
+            all(rc != 0 and "bad" in err for rc, err in res),
+            "invalid parameters rejected at the door",
+            "; ".join(f"{' '.join(a)} rc={rc}" for a, (rc, _) in
+                      zip(bad, res)),
+        )
+
+        # --- seed validation: 0 is the xorshift absorbing state (urand
+        # stuck at 0, population dies gen 0 with a misleading message), and
+        # a seed that does not parse fully or overflows uint64 must be
+        # rejected at the door rather than silently become 0 or ULLONG_MAX.
+        # The pin is the rejection message: unfixed code exits via
+        # "population died" or not at all, never with "bad". ---
+        badseeds = [
+            ["--seed=0"],                           # absorbing state
+            ["--seed=abc"], ["--seed="],            # parse failure -> 0
+            ["--seed=99999999999999999999999999"],  # uint64 overflow
+        ]
+        res = [rc_err(binary, *a) for a in badseeds]
+        check(
+            all(rc != 0 and "bad" in err for rc, err in res),
+            "bad seeds rejected at the door",
+            "; ".join(f"{' '.join(a)} rc={rc}" for a, (rc, _) in
+                      zip(badseeds, res)),
+        )
+
+        # --- numeric parsing: atoi/strtod stop at the first bad char, so
+        # trailing junk was silently truncated ("--target=100x" ran as
+        # 100), and out-of-int-range counts were atoi UB ---
+        badnums = [
+            ["--tau=0.01x"], ["--tau="],
+            ["--target=100x"], ["--target="],
+            ["--gens=3000x"], ["--equil=500x"],
+            ["--target=99999999999999999999999999"],  # int overflow
+        ]
+        res = [rc_err(binary, *a) for a in badnums]
+        check(
+            all(rc != 0 and "bad" in err for rc, err in res),
+            "junk-suffixed or out-of-range numerics rejected",
+            "; ".join(f"{' '.join(a)} rc={rc}" for a, (rc, _) in
+                      zip(badnums, res)),
         )
         r = run(binary, "--target=8000", "--gens=20", "--equil=10")
         check(
@@ -133,6 +228,10 @@ def main():
             "boundary target == MAXW runs clean",
             f"pop_final={r['pop_final']} target={r['target']}",
         )
+
+        # --- sanitizer pin: the branching cast must stay defined, and the
+        # died-exit must not leak, at any tau the door accepts ---
+        sanitizer_grid(td)
 
     print(f"{'ALL CHECKS PASSED' if failures == 0 else 'FAILURES'} "
           f"({failures} failure{'s' if failures != 1 else ''})")

@@ -1,13 +1,19 @@
 # 02_perftest — RESULTS
 
 SoftRoCE (RXE) two-namespace fabric, single RC QP per test, MTU 1024 B.
-Measured 2026-10-30 on the lab laptop (Fedora, performance CPU governor
-pinned and confirmed; no conflicting-frequency warnings this run — unlike
-the superseded 2026-10-23 run, which ran under ondemand with those
-warnings active). Raw client and server output plus exit statuses: `raw/`.
-All 14 pairs exited client_rc=0 server_rc=0. The 2026-10-23 raw output is
-superseded and preserved in-tree at `raw_2026-10-23/` (and in history at
-`cb56a7b`).
+Measured 2026-10-30 on the lab laptop (Fedora, performance CPU governor,
+fresh boot). Correction (2026-11-09 audit): the conflicting-frequency
+warning IS present in this run too, in all 14 client raw files and in
+every server file that prints a frequency reading (the five send-latency
+servers; the bandwidth servers print no frequency line). The readings:
+1492.514 MHz against 4482-4839 MHz. An earlier version of this paragraph
+claimed the warnings were absent, and the preserved raw output
+contradicts that. The governor was set to performance, but
+perftest's frequency self-check did not go quiet. The day-to-day
+variance note below already prices this in. Raw client and server output
+plus exit statuses: `raw/`. All 14 pairs exited client_rc=0 server_rc=0.
+The 2026-10-23 raw output is superseded and preserved in-tree at
+`raw_2026-10-23/` (and in history at `cb56a7b`).
 
 These are software-RDMA numbers over the kernel network stack: they measure
 the SoftRoCE datapath on this machine, not NIC behavior. See

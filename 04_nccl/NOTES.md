@@ -30,8 +30,9 @@ except by network — used to trim peers that can neither P2P nor SHM).
 ## The gates that decide what traffic actually flows
 
 - **P2P (`ncclTopoCheckP2p`):** default cutoff `PATH_PXB` — no direct P2P
-  across host bridges by default. AMD x86 systems with ≤ 2 PCI-device nodes
-  get `PATH_SYS` (AMD host bridges are trusted further). User override via
+  across host bridges by default. AMD x86 systems with no more than 2 GPU
+  device nodes (`nodes[DEV].count <= 2`) get `PATH_SYS` (AMD host bridges
+  are trusted further). User override via
   `NCCL_P2P_LEVEL`/`NCCL_P2P_DISABLE`. Then NVML gets a veto:
   `p2pStatusRead/Write` per pair, and a disagreement between topology and
   NVML on an NVLink pair is treated as a hardware fault ("P2P is disabled
@@ -41,9 +42,9 @@ except by network — used to trim peers that can neither P2P nor SHM).
 - **GDR (`ncclTopoCheckGdr`):** both the NIC and the GPU must report
   `gdrSupport`; the GPU↔NIC distance must be ≤ `PATH_PXB` (≤ `PATH_P2C`
   on C2C parts). Reads (send side) are gated harder: pre-Ampere with other
-  PCI flows gets no GDR reads unless an NVLink path exists. A PXN path's
-  distance is re-resolved to the intermediate GPU's distance — the relay
-  doesn't get to borrow proximity.
+  PCI flows gets no GDR reads unless an NVLink path exists or the system
+  has a single GPU. A PXN path's distance is re-resolved to the
+  intermediate GPU's distance — the relay doesn't get to borrow proximity.
 - **PXN:** only the GPU→NIC (send) direction gets the relay; the comment
   states the reason: favor receiving locally and sending remotely
   (consistent with net.cc). Asymmetry on purpose.

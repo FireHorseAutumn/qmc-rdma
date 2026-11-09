@@ -36,6 +36,7 @@
 //
 // Build: gcc -O2 -Wall -o qmc_dmc_rdma qmc_dmc_rdma.c -libverbs -lm
 #include <arpa/inet.h>
+#include <errno.h>
 #include <infiniband/verbs.h>
 #include <math.h>
 #include <netinet/in.h>
@@ -128,10 +129,14 @@ static double dmc_generation(struct population *p, double *sum, uint64_t *sample
         x += sqrt(TAU) * gauss();
         double EL = local_energy(x);
         s += EL;
-        int copies = (int)floor(exp(-TAU * (EL - p->E_T)) + urand());
-        if (copies > 3) copies = 3;
+        double branch = exp(-TAU * (EL - p->E_T));
+        if (branch > 3.0) branch = 3.0;  // bound fan-out before the cast:
+                                         // out-of-range double -> int is UB
+        int copies = (int)floor(branch + urand());
         for (int c = 0; c < copies && m < MAXW; c++) next[m++] = x;
     }
+    if (m >= MAXW)
+        fprintf(stderr, "population hit MAXW cap: copies dropped\n");
     if (m == 0) die("population died (E_T=%.3f)", p->E_T);
     memcpy(p->x, next, m * sizeof(double));
     p->n = m;
@@ -242,6 +247,9 @@ static void post_recvs(struct rdma_ctx *r, int count) {
    "free" state the peer's ownership READ waits on. */
 static void absorb_one(struct rdma_ctx *r, struct population *p, uint32_t k) {
     if (k > MAX_MIG || r->inbox->n != k) die("inbox desync");
+    uint32_t room = (uint32_t)(MAXW - p->n);
+    if (k > room)
+        fprintf(stderr, "absorb dropped %u walkers: MAXW cap\n", k - room);
     for (uint32_t j = 0; j < k && p->n < MAXW; j++)
         p->x[p->n++] = r->inbox->x[j];
     r->inbox->n = 0;
@@ -378,11 +386,18 @@ int main(int argc, char **argv) {
     for (int i = base; i < argc; i++) {
         if (!strcmp(argv[i], "--dev") && i + 1 < argc)
             devname = argv[++i];
-        else if (!strncmp(argv[i], "--seed=", 7))
-            seed = strtoull(argv[i] + 7, NULL, 0);
+        else if (!strncmp(argv[i], "--seed=", 7)) {
+            char *end = NULL;
+            errno = 0;
+            seed = strtoull(argv[i] + 7, &end, 0);
+            if (errno == ERANGE || end == argv[i] + 7 || *end != '\0')
+                die("bad seed: '%s'", argv[i] + 7);
+        }
         else
             die("usage: %s --listen | --connect <master-ip> [--dev D] [--seed=N]", argv[0]);
     }
+    // seed 0 is the xorshift absorbing state: urand() stuck at 0 forever
+    if (seed == 0) die("bad seed: 0 (xorshift absorbing state)");
     if (!devname) devname = is_master ? "rxe0" : "rxe1";
     rng_state = seed;
 
