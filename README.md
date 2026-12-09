@@ -108,6 +108,17 @@ sudo ip netns exec ns2 "$build_dir/qmc_dmc_rdma" --connect 10.0.0.1
 sudo 01_bringup/bringup.sh down      # teardown
 ```
 
+## Future directions / restart
+
+- **Activation:** resume only after owner rulings on the four recorded
+  disposition questions. There is no active run or implementation queue.
+- **Next action:** record those rulings, then decide whether a
+  distributed-reduction study justifies reuse. SoftRoCE evidence does not
+  support GPUDirect or hardware-NIC claims.
+- **First gate:** the serial 9/9 suite. Run fabric validation only after
+  explicit approval and fabric configuration, then recheck distributed energy
+  and population stability.
+
 ## Scope
 
 SoftRoCE emulates the verbs API over the kernel network stack; the numbers
