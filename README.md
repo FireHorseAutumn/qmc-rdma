@@ -86,6 +86,13 @@ sudo 01_bringup/bringup.sh down
 - `03_qmc_verbs/`: `dmc_serial.c`, `qmc_dmc_rdma.c`, `test_dmc_serial.py`.
 - `04_nccl/`: NCCL notes. `BOUNDARY.md`: what SoftRoCE does not teach.
 
+## Future work
+
+A distributed-reduction study needs an explicitly configured fabric. SoftRoCE
+evidence does not support GPUDirect or hardware-NIC claims. The serial 12/12
+suite comes first, followed by fabric checks of distributed energy and
+population stability.
+
 ## Deeper reading
 
 - `docs/RUNGS.md`: the full record (component status, closed
