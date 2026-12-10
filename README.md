@@ -13,9 +13,9 @@ Two Linux network namespaces act as the nodes. SoftRoCE provides the verbs API o
 - A serial reference and a two-node implementation of the same Monte Carlo algorithm.
 - Standard `perftest` latency and bandwidth sweeps on the same software fabric.
 
-In a recorded 2,500-generation post-equilibration run, the master and worker estimated ground-state energies of **0.4995** and **0.5020**, respectively. The exact answer is **0.5000**, and the serial reference agrees within its own Monte Carlo spread. Populations remained near 500 walkers per node. The serial correctness suite passes 9/9.
+In a recorded 2,500-generation post-equilibration run, the master and worker estimated ground-state energies of **0.4995** and **0.5020**, respectively. The exact answer is **0.5000**, and the serial reference agrees within its own Monte Carlo spread. Populations remained near 500 walkers per node. The serial correctness suite passes 12/12, including strict input validation and sanitizer runs.
 
-The detailed fabric checks and the completion-routing, inbox-ownership, and population-feedback fixes are in [docs/VALIDATION.md](docs/VALIDATION.md). Perftest tables and raw-output locations are in [02_perftest/RESULTS.md](02_perftest/RESULTS.md).
+The detailed fabric checks and the completion-routing, inbox-ownership, and population-feedback fixes are in [docs/VALIDATION.md](docs/VALIDATION.md). The correctness record is in [docs/RUNGS.md](docs/RUNGS.md). Perftest tables and raw-output locations are in [02_perftest/RESULTS.md](02_perftest/RESULTS.md).
 
 ## Build
 
@@ -54,3 +54,7 @@ Both nodes should report `E0` near `0.50`. Raw perftest output is written under 
 SoftRoCE runs the verbs API through the kernel's software network stack. Numbers from this repository describe that path on one host, not NIC latency, line-rate bandwidth, GPUDirect, congestion control, lossless-fabric configuration, or multi-rail topology.
 
 [BOUNDARY.md](BOUNDARY.md) spells out which programming lessons transfer to hardware and which hardware questions remain untested. The software-fabric context matters more than a misleading bandwidth headline.
+
+## Future work
+
+A distributed-reduction study needs an explicitly configured fabric. SoftRoCE evidence does not support GPUDirect or hardware-NIC claims. The serial 12/12 suite comes first, followed by fabric checks of distributed energy and population stability.
