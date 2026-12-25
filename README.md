@@ -13,7 +13,7 @@ Two Linux network namespaces act as the nodes. SoftRoCE provides the verbs API o
 - A serial reference and a two-node implementation of the same Monte Carlo algorithm.
 - Standard `perftest` latency and bandwidth sweeps on the same software fabric.
 
-In a recorded 2,500-generation post-equilibration run, the master and worker estimated ground-state energies of **0.4995** and **0.5020**, respectively. The exact answer is **0.5000**, and the serial reference agrees within its own Monte Carlo spread. Populations remained near 500 walkers per node. The serial correctness suite passes 12/12, including strict input validation and sanitizer runs.
+In a recorded 2,500-generation post-equilibration run, the master and worker estimated ground-state energies of **0.4995** and **0.5020**, respectively. The exact answer is **0.5000**, and the serial reference agrees within its own Monte Carlo spread. Populations remained near 500 walkers per node. The serial correctness suite passes 13/13, including strict input validation, a deterministic first-generation estimator oracle, and sanitizer runs.
 
 The detailed fabric checks and the completion-routing, inbox-ownership, and population-feedback fixes are in [docs/VALIDATION.md](docs/VALIDATION.md). The correctness record is in [docs/RUNGS.md](docs/RUNGS.md). Perftest tables and raw-output locations are in [02_perftest/RESULTS.md](02_perftest/RESULTS.md).
 
@@ -57,4 +57,4 @@ SoftRoCE runs the verbs API through the kernel's software network stack. Numbers
 
 ## Future work
 
-A distributed-reduction study needs an explicitly configured fabric. SoftRoCE evidence does not support GPUDirect or hardware-NIC claims. The serial 12/12 suite comes first, followed by fabric checks of distributed energy and population stability.
+A distributed-reduction study needs an explicitly configured fabric. SoftRoCE evidence does not support GPUDirect or hardware-NIC claims. The serial 13/13 suite comes first, followed by fabric checks of distributed energy and population stability.

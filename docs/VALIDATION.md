@@ -8,7 +8,7 @@ This document preserves the detailed component status, fixed defects, and host s
 |---|---|---|
 | `01_bringup/` | SoftRoCE setup with two network namespaces, an RXE link over veth, and `ibv_devices` / `ibstat` checks. Use `bringup.sh {up\|down}`. | Validated 2026-10-23 and again on 2026-10-30. Both links were ACTIVE/LinkUp, with clean ping and `ibstat` checks. Distinct `rxe0` and `rxe1` names avoided the earlier global name collision. |
 | `02_perftest/` | `ib_write_bw`, `ib_read_bw`, and `ib_send_lat`, with message-size and TX-depth sweeps. | The 2026-10-30 run completed all 14 client/server pairs with return code 0. Raw output and exit statuses are preserved. Three TX-depth sweeps produced three orderings across two governor states, so that ordering is treated as noise-floor evidence rather than a trend. |
-| `03_qmc_verbs/` | Serial and two-node diffusion Monte Carlo for the 1D harmonic oscillator, using hand-written ibverbs. | Serial suite 12/12. The distributed run established queue pairs on both sides, maintained populations near 500 walkers per node, and returned 0 on both nodes. Energy results are summarized in the README. |
+| `03_qmc_verbs/` | Serial and two-node diffusion Monte Carlo for the 1D harmonic oscillator, using hand-written ibverbs. | Serial suite 13/13. The distributed run established queue pairs on both sides, maintained populations near 500 walkers per node, and returned 0 on both nodes. Energy results are summarized in the README. |
 | `04_nccl/` | Notes on NCCL path scoring and P2P/GDR/PXN gates. | `paths.cc` was read on 2026-10-30. Ring and tree construction were outside this code-read scope. |
 
 Raw perftest output is under `02_perftest/raw/`; derived tables are in [../02_perftest/RESULTS.md](../02_perftest/RESULTS.md).
@@ -19,7 +19,9 @@ Raw perftest output is under `02_perftest/raw/`; derived tables are in [../02_pe
 
 The original population feedback had a destabilizing sign, and its energy sum and denominator used different walker populations. On 2026-10-18 the feedback was changed to lower `E_T` on overpopulation, and the generation estimator was changed to divide the pre-branch sum by the pre-branch count.
 
-`03_qmc_verbs/test_dmc_serial.py` passes 12/12: population stability, energy accuracy, multi-seed statistics, timestep behavior, strict entry-point validation, and sanitizer runs.
+`03_qmc_verbs/test_dmc_serial.py` passes 13/13: population stability, energy accuracy, multi-seed statistics, timestep behavior, a deterministic first-generation estimator oracle, strict entry-point validation, and sanitizer runs.
+
+The estimator oracle independently replays the seeded random stream and first generation at seed 1 and target 8. The correct pre-branch estimate is `1.474836`, printed by the C program as `1.4748`; dividing the same numerator by the post-branch population gives `1.685527`. A temporary denominator-swap mutation fails only this oracle. This closes the statistical-test escape recorded in `STATE.md` without a roughly 100x longer run.
 
 ### Distributed completion and inbox ownership
 

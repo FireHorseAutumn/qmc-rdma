@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Serial DMC correctness tests (QMC-1): population stability, energy
-accuracy, multi-seed statistics, timestep behavior.
+accuracy, multi-seed statistics, timestep behavior, and a deterministic
+first-generation estimator oracle.
 
-Builds dmc_serial.c into a temp dir and checks parsed RESULT lines.
+Builds dmc_serial.c into a temp dir and checks parsed RESULT lines and the
+reported generation-zero estimate.
 Bounds carry roughly 4x margin over the observed 2026-10-18 values
 (spread +-0.001 across seeds, population within +-5% of target).
 
@@ -49,6 +51,59 @@ def rc_err(binary, *args):
         [binary, "--quiet", *args], capture_output=True, text=True
     )
     return p.returncode, p.stderr
+
+
+def estimator_gate(binary):
+    """Independently replay generation zero and pin the estimator population."""
+    mask = (1 << 64) - 1
+    state = 1
+
+    def uniform():
+        nonlocal state
+        state ^= (state << 13) & mask
+        state ^= state >> 7
+        state ^= (state << 17) & mask
+        state &= mask
+        return (state >> 11) * (1.0 / 9007199254740992.0)
+
+    def gauss():
+        u1 = max(uniform(), 1e-300)
+        u2 = uniform()
+        return math.sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi * u2)
+
+    alpha = 0.8
+    tau = 0.01
+    target = 8
+    walkers = [gauss() for _ in range(target)]
+    energy_sum = 0.0
+    post_branch = 0
+    for x in walkers:
+        x += tau * (-alpha * x)
+        x += math.sqrt(tau) * gauss()
+        energy = alpha / 2.0 + (1.0 - alpha * alpha) * x * x / 2.0
+        energy_sum += energy
+        branch = min(math.exp(-tau * (energy - 0.55)), 3.0)
+        copies = math.floor(branch + uniform())
+        post_branch = min(8000, post_branch + copies)
+
+    expected = energy_sum / target
+    wrong_denominator = energy_sum / post_branch
+    result = subprocess.run(
+        [binary, "--seed=1", "--target=8", "--gens=1", "--equil=0"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    match = re.search(r"gen\s+0\s+N=\s*(\d+)\s+E_gen=([0-9.eE+-]+)", result)
+    observed = float(match.group(2)) if match else float("nan")
+    population = int(match.group(1)) if match else -1
+    check(
+        post_branch == 7
+        and abs(expected - wrong_denominator) > 0.1
+        and population == post_branch
+        and abs(observed - expected) <= 5e-5,
+        "generation estimator uses the pre-branch denominator",
+        f"E_gen={observed:.6f} oracle={expected:.6f} "
+        f"post-branch denominator={wrong_denominator:.6f} N={population}",
+    )
 
 
 def sanitizer_grid(td):
@@ -168,6 +223,9 @@ def main():
             "no error growth at smaller timestep",
             f"tau=0.0025 err {errs[2]:.6f} vs tau=0.04 err {errs[0]:.6f}",
         )
+
+        # --- deterministic generation-estimator oracle ---
+        estimator_gate(binary)
 
         # --- entry-point validation ---
         # The pin is the door's message, not any nonzero exit: without the
