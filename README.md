@@ -36,22 +36,23 @@ The test suite builds its own temporary executable. Keep generated binaries in a
 
 The setup requires root privileges and the Fedora packages listed in [docs/VALIDATION.md](docs/VALIDATION.md). `bringup.sh up` replaces resources named `ns1`, `ns2`, `rxe0`, and `rxe1`.
 
+The repository-relative driver runs bring-up, both builds, the serial suite, and the distributed correctness check:
+
 ```bash
-sudo 01_bringup/bringup.sh up
-sudo 02_perftest/run_sweeps.sh
-
-sudo ip netns exec ns1 "$build_dir/qmc_dmc_rdma" --listen &
-sleep 1
-sudo ip netns exec ns2 "$build_dir/qmc_dmc_rdma" --connect 10.0.0.1
-
-sudo 01_bringup/bringup.sh down
+./qmc3_run.sh
 ```
 
-Both nodes should report `E0` near `0.50`. Raw perftest output is written under `02_perftest/raw/`.
+It leaves the fabric up and prints the temporary binary and log directories. Add `--teardown` to remove the fabric after a successful run. Add `--perftest` only for a separately approved performance session.
+
+GitHub Actions runs the same warning-free builds and complete serial suite on Ubuntu 24.04. Fabric and perftest runs remain local activities.
 
 ## Scope
 
 SoftRoCE runs the verbs API through the kernel's software network stack. Numbers from this repository describe that path on one host, not NIC latency, line-rate bandwidth, GPUDirect, congestion control, lossless-fabric configuration, or multi-rail topology.
+
+The `tau` contract accepts every finite positive value. This is a defined-input contract, not an accuracy guarantee. Large values can produce cap warnings, population death, or meaningless estimates; the sanitizer grid covers `5`, `8`, and `1e300`.
+
+The worker control block keeps one combined 16-byte RDMA WRITE with `E_T` stored before the generation flag. The flag-last idiom is validated on RXE. The formal intra-payload ordering guarantee remains a hardware boundary, so no real-NIC ordering claim is made.
 
 [BOUNDARY.md](BOUNDARY.md) spells out which programming lessons transfer to hardware and which hardware questions remain untested. The software-fabric context matters more than a misleading bandwidth headline.
 

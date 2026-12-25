@@ -23,6 +23,10 @@ The original population feedback had a destabilizing sign, and its energy sum an
 
 The estimator oracle independently replays the seeded random stream and first generation at seed 1 and target 8. The correct pre-branch estimate is `1.474836`, printed by the C program as `1.4748`; dividing the same numerator by the post-branch population gives `1.685527`. A temporary denominator-swap mutation fails only this oracle. This closes the statistical-test escape recorded in `STATE.md` without a roughly 100x longer run.
 
+### Tau acceptance
+
+On 2026-12-25 Ian kept the finite-positive `tau` contract. Every finite value greater than zero is accepted. Extreme values have defined exits but can produce cap warnings, population death, or meaningless dynamics. The sanitizer grid explicitly covers `5`, `8`, and `1e300`; no accuracy claim is attached to those runs.
+
 ### Distributed completion and inbox ownership
 
 The original distributed code could consume the wrong completion from a shared completion queue. It also needed a peer ownership handshake for the single walker inbox and independent random seeds for the two nodes.
@@ -30,6 +34,12 @@ The original distributed code could consume the wrong completion from a shared c
 The corrected implementation matches completions by `wr_id` and opcode, defers peer WRITE+IMM arrivals to `absorb_inbox`, and uses a single-slot inbox with an ownership READ (`n == 0` means free). `absorb_inbox` runs at the top of the round so inbox waiting cannot deadlock against the `E_T` exchange. Master and worker use distinct default seeds, with `--seed=` available as an override.
 
 The 2026-10-23 distributed run agreed with the serial reference within the serial suite's statistical spread: master `E0=0.5011`, worker `E0=0.4997`, serial `0.5010`, exact `0.5000`.
+
+### Control writes and reproduction
+
+On 2026-12-25 Ian kept the combined 16-byte control WRITE. The master stores `E_T` and then the generation flag in one payload. This flag-last idiom is validated on RXE. Formal intra-payload ordering remains outside the demonstrated hardware contract. The recent worker timeout did not reproduce in 12 subsequent distributed runs and did not motivate a protocol change.
+
+`qmc3_run.sh` is the path-relative correctness driver. Its default path runs bring-up, warning-free builds, the serial suite, and distributed correctness while leaving the fabric up. `--teardown` removes the fabric after success. `--perftest` is required to run the performance sweeps. GitHub Actions builds both programs and runs the serial suite on Ubuntu 24.04 without fabric or performance steps.
 
 ## Environment notes for Fedora 44
 
